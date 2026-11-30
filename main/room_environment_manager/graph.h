@@ -3,10 +3,9 @@
 
 #include <JPEGENC.h>
 #include "air_conditioner.h"
+#include "graph_history.h"
 
 // graph data
-#define GRAPH_DATA_INTERVAL 10 // minute
-#define GRAPH_DATA_1_DAY 144 // 1 day
 #define GRAPH_DATA_N (GRAPH_DATA_1_DAY * 2) // 1 day * 2
 #define GRAPH_DATA_UNDEFINED -9999.0
 struct Graph_data{
@@ -57,7 +56,10 @@ struct Graph_references {
 // Two overlay banks retain the underlying palette index for exact 50% blending.
 #define PALETTE_AC_COOL BMP_N_BASE_COLORS
 #define PALETTE_AC_HEAT (BMP_N_BASE_COLORS * 2)
-#define BMP_N_COLOR_PALETTE (BMP_N_BASE_COLORS * 3)
+// The next bank holds the red/green blends for the humidity frame.
+#define PALETTE_HUMIDIFIER_BLEND (BMP_N_BASE_COLORS * 3)
+constexpr int HUMIDIFIER_COLOR_STEPS = 100;
+#define BMP_N_COLOR_PALETTE (PALETTE_HUMIDIFIER_BLEND + HUMIDIFIER_COLOR_STEPS - 1)
 #define PALETTE_WHITE 0
 #define PALETTE_BLACK 1
 #define PALETTE_GRAY 2

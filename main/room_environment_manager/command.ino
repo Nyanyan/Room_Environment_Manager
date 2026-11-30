@@ -1,6 +1,7 @@
 #include <float.h>
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
 #include "command.h"
 #include "memory.h"
 #include "sensors.h"
@@ -461,11 +462,12 @@ void command_send_environment(Sensor_data &sensor_data, Settings &settings, AC_s
 
 
 String get_graph_urls(Graph_data &graph_data, Graph_img &graph_img, Time_info &time_info){
+  const int64_t now = time(nullptr);
   graph_draw_temperature(graph_data, graph_img, time_info);
   graph_encode_jpeg(graph_img);
   String graph_temperature = slack_upload_img(graph_img.jpeg_buf, graph_img.jpeg_size, JPEG_GRAPH_FILE_NAME_TEMPERATURE);
 
-  graph_draw_humidity(graph_data, graph_img, time_info);
+  graph_draw_humidity(graph_data, graph_img, time_info, humidifier_operation_history(), now);
   graph_encode_jpeg(graph_img);
   String graph_humidity = slack_upload_img(graph_img.jpeg_buf, graph_img.jpeg_size, JPEG_GRAPH_FILE_NAME_HUMIDITY);
 

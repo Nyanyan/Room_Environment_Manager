@@ -31,6 +31,16 @@ const uint8_t color_ac_setting[2][3] = {
 };
 
 void graph_pixel_rgb(uint8_t palette_idx, uint8_t rgb[3]) {
+  if (palette_idx >= PALETTE_HUMIDIFIER_BLEND) {
+    const int strong = palette_idx - PALETTE_HUMIDIFIER_BLEND + 1;
+    const int weak = HUMIDIFIER_COLOR_STEPS - strong;
+    for (int channel = 0; channel < 3; ++channel) {
+      rgb[channel] = (color_palette[PALETTE_RED][channel] * weak +
+                      color_palette[PALETTE_GREEN][channel] * strong +
+                      HUMIDIFIER_COLOR_STEPS / 2) / HUMIDIFIER_COLOR_STEPS;
+    }
+    return;
+  }
   const uint8_t base = palette_idx % BMP_N_BASE_COLORS;
   const uint8_t overlay = palette_idx / BMP_N_BASE_COLORS;
   for (int channel = 0; channel < 3; ++channel) {
@@ -447,7 +457,27 @@ void graph_draw_temperature(Graph_data &graph_data, Graph_img &graph_img, Time_i
 
 
 
-void graph_draw_humidity(Graph_data &graph_data, Graph_img &graph_img, Time_info &time_info){
+void graph_draw_humidifier_frame(Graph_img &graph_img, int64_t last_slot,
+                                 const Humidifier_history &history, int64_t now) {
+  constexpr int top = GRAPH_SY + GRAPH_AREA_HEIGHT + 1;
+  for (int x = 0; x < GRAPH_DATA_1_DAY; ++x) {
+    const Humidifier_run_time run = history.run_time(last_slot - (GRAPH_DATA_1_DAY - 1 - x), now);
+    if (!run.weak_seconds && !run.strong_seconds) continue;
+    uint8_t color = PALETTE_GREEN;
+    if (!run.strong_seconds) {
+      color = PALETTE_RED;
+    } else if (run.weak_seconds) {
+      const int total = run.weak_seconds + run.strong_seconds;
+      const int strong = (run.strong_seconds * HUMIDIFIER_COLOR_STEPS + total / 2) / total;
+      color = PALETTE_HUMIDIFIER_BLEND + constrain(strong, 1, HUMIDIFIER_COLOR_STEPS - 1) - 1;
+    }
+    graph_img.graph[top][GRAPH_SX + x] = color;
+  }
+}
+
+
+void graph_draw_humidity(Graph_data &graph_data, Graph_img &graph_img, Time_info &time_info,
+                         const Humidifier_history &history, int64_t now) {
   graph_draw_white(graph_img);
   graph_draw_x_scale(graph_img, graph_data);
   int y_min, y_max;
@@ -456,6 +486,7 @@ void graph_draw_humidity(Graph_data &graph_data, Graph_img &graph_img, Time_info
   graph_draw_reference(graph_img, y_min, y_max, graph_data.humidity_target);
   graph_plot(graph_img, graph_data.humidity, y_min, y_max);
   graph_draw_frame(graph_img);
+  graph_draw_humidifier_frame(graph_img, graph_data.last_data_update_slot, history, now);
   graph_draw_str(graph_img, GRAPH_IMG_HEIGHT - CHAR_HEIGHT - CHAR_TITLE_MARGIN_Y, CHAR_HUMIDITY_N * (CHAR_WIDTH + CHAR_SPACE) - CHAR_SPACE + CHAR_TITLE_MARGIN_X, char_idx_humidity, CHAR_HUMIDITY_N); // title + y unit
   graph_draw_str(graph_img, CHAR_UNIT_X_EY, CHAR_UNIT_X_EX, char_idx_time, CHAR_TIME_N); // x unit
   graph_draw_time(graph_img, time_info);
@@ -522,7 +553,7 @@ void graph_encode_jpeg(Graph_img &graph_img) {
       for (int py = 0; py < mcu_h; py++) {
         for (int px = 0; px < mcu_w; px++) {
           int img_x = mx * mcu_w + px;
-          int img_y = GRAPH_IMG_HEIGHT - 1 - (my * mcu_h + py); // graph[] is top-down, JPEG is top-down
+          int img_y = GRAPH_IMG_HEIGHT - 1 - (my * mcu_h + py); // graph[] is bottom-up, JPEG is top-down
           if (img_x >= GRAPH_IMG_WIDTH) img_x = GRAPH_IMG_WIDTH - 1;
           if (img_y < 0) img_y = 0;
           const uint8_t palette_idx = graph_img.graph[img_y][img_x];
@@ -581,7 +612,7 @@ void graph_data_update(const Time_info &time_info, Graph_data &graph_data, const
   time.tm_isdst = -1;
   const time_t seconds = mktime(&time);
   if (seconds == (time_t)-1) return;
-  const int64_t slot = (int64_t)seconds / (GRAPH_DATA_INTERVAL * 60);
+  const int64_t slot = (int64_t)seconds / GRAPH_DATA_INTERVAL_SECONDS;
   if (slot != graph_data.last_data_update_slot) {
     int64_t elapsed = graph_data.last_data_update_slot < 0 ? 1 : slot - graph_data.last_data_update_slot;
     if (elapsed < 0 || elapsed > GRAPH_DATA_N) elapsed = GRAPH_DATA_N;

@@ -6,10 +6,13 @@
 #include "time_manager.h"
 #include "humidifier_pid.h"
 
+class Humidifier_history;
+
 // Optional token.h setting: #define HUMIDIFIER_MAC_ADDR {0x..., ...} (child STA MAC).
 // Without it, the feature is disabled and sends no packets.
 bool humidifier_configured();
 bool humidifier_connected();
+const Humidifier_history &humidifier_operation_history();
 void humidifier_exchange_begin();
 void humidifier_exchange_end();
 void humidifier_receive(const uint8_t *mac, const uint8_t *data, int length);

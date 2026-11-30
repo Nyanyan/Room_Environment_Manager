@@ -13,8 +13,8 @@ tests = Path(__file__).resolve().parent
 parent = tests.parents[1] / "main/room_environment_manager"
 with tempfile.TemporaryDirectory(prefix="graph-tests-") as tmp:
     staging = Path(tmp)
-    for name in ("graph.h", "graph.ino", "character.h", "command.h", "air_conditioner.h",
-                 "sensors.h", "time_manager.h"):
+    for name in ("graph.h", "graph.ino", "graph_history.h", "humidifier_protocol.h", "character.h",
+                 "command.h", "air_conditioner.h", "sensors.h", "time_manager.h"):
         shutil.copy2(parent / name, staging / name)
     (staging / "token.h").write_text("#pragma once\n#define N_ADDITIONAL_SENSORS 3\n")
     executable = staging / ("test_graph.exe" if os.name == "nt" else "test_graph")

@@ -169,7 +169,7 @@ static void test_humidity_and_empty_history() {
                             GRAPH_HUMIDITY_SCALE_INTERVAL, &low, &high, data.humidity_target, nullptr);
       assert(low <= target && high >= target && low < high);
       GuardedImage guarded;
-      graph_draw_humidity(data, guarded.image, time);
+      graph_draw_humidity(data, guarded.image, time, {}, 0);
       const int y = GRAPH_SY + std::lround(120.0f * (target - low) / (high - low));
       assert(guarded.image.graph[y][GRAPH_SX] == PALETTE_PURPLE);
       assert(guarded.image.graph[y + 1][GRAPH_SX] == PALETTE_PURPLE);
@@ -179,7 +179,7 @@ static void test_humidity_and_empty_history() {
   Graph_data empty;
   GuardedImage guarded;
   graph_draw_temperature(empty, guarded.image, time); guarded.check();
-  graph_draw_humidity(empty, guarded.image, time); guarded.check();
+  graph_draw_humidity(empty, guarded.image, time, {}, 0); guarded.check();
   graph_draw_pressure(empty, guarded.image, time); guarded.check();
   graph_draw_co2_concentration(empty, guarded.image, time); guarded.check();
 }
@@ -479,6 +479,66 @@ static void test_ac_band_over_sensor_traces() {
   guarded.check();
 }
 
+static void test_humidifier_frame() {
+  auto data = history();
+  auto time = report_time();
+  time.hour = 0;
+  time.minute = 10;
+  graph_data_update(time, data, Sensor_data{}, Settings{}, AC_status{});
+  const int64_t first_slot = data.last_data_update_slot - 4;
+  const int64_t start = first_slot * GRAPH_DATA_INTERVAL_SECONDS;
+  constexpr int slot = GRAPH_DATA_INTERVAL_SECONDS;
+  constexpr int valid = 180;
+  Humidifier_history operation;
+  operation.observe(start + 500, HM_STRONG, valid);
+  operation.observe(start + slot + 50, HM_WEAK, valid);
+  operation.observe(start + slot + 100, HM_STRONG, valid);
+  operation.observe(start + slot + 250, HM_OFF, valid);
+  operation.observe(start + 2 * slot, HM_WEAK, valid);
+  operation.observe(start + 2 * slot + 150, HM_UNKNOWN, valid);
+  operation.observe(start + 4 * slot, HM_WEAK, valid);
+  operation.observe(start + 4 * slot + 80, HM_STRONG, valid);
+  const int64_t now = start + 4 * slot + 100;
+
+  const auto mixed = operation.run_time(first_slot + 1, now);
+  assert(mixed.strong_seconds == 200 && mixed.weak_seconds == 50);
+  const auto current = operation.run_time(first_slot + 4, now);
+  assert(current.strong_seconds == 20 && current.weak_seconds == 80);
+
+  GuardedImage baseline;
+  GuardedImage colored;
+  graph_draw_humidity(data, baseline.image, time, {}, now);
+  graph_draw_humidity(data, colored.image, time, operation, now);
+  const int top = GRAPH_SY + GRAPH_AREA_HEIGHT + 1;
+  const int first_x = GRAPH_SX + GRAPH_DATA_1_DAY - 5;
+  const uint8_t expected[] = {PALETTE_GREEN, PALETTE_HUMIDIFIER_BLEND + 79,
+                              PALETTE_RED, PALETTE_GRAY, PALETTE_HUMIDIFIER_BLEND + 19};
+  for (int y = 0; y < GRAPH_IMG_HEIGHT; ++y) {
+    for (int x = 0; x < GRAPH_IMG_WIDTH; ++x) {
+      const uint8_t pixel = y == top && x >= first_x && x < first_x + 5 ?
+        expected[x - first_x] : baseline.image.graph[y][x];
+      assert(colored.image.graph[y][x] == pixel);
+    }
+  }
+  colored.check();
+
+  // Stale status can contribute only through its validity window, including across a slot boundary.
+  Humidifier_history stale;
+  stale.observe(start + slot - 60, HM_STRONG, valid);
+  assert(stale.run_time(first_slot, now).strong_seconds == 60);
+  assert(stale.run_time(first_slot + 1, now).strong_seconds == 120);
+  assert(stale.run_time(first_slot + 2, now).strong_seconds == 0);
+  stale.observe(now, HM_WEAK, valid);
+  assert(stale.run_time(first_slot + 1, now).strong_seconds == 120);
+  const int64_t tomorrow = start + GRAPH_DATA_1_DAY * slot;
+  stale.observe(tomorrow, HM_WEAK, valid);
+  stale.observe(tomorrow + 30, HM_OFF, valid);
+  assert(stale.run_time(first_slot, tomorrow + 30).strong_seconds == 0);
+  assert(stale.run_time(first_slot + GRAPH_DATA_1_DAY, tomorrow + 30).weak_seconds == 30);
+  stale.observe(start, HM_UNKNOWN, valid);
+  assert(stale.run_time(first_slot + 1, start + slot * 2).strong_seconds == 0);
+}
+
 static void test_jpeg_overlay_colors() {
   Graph_img image;
   for (int y = 0; y < GRAPH_IMG_HEIGHT; ++y) {
@@ -498,11 +558,16 @@ static void test_jpeg_overlay_colors() {
       const int pixel = image.graph[y][x];
       const int base = pixel % BMP_N_BASE_COLORS;
       const bool cool = pixel >= PALETTE_AC_COOL && pixel < PALETTE_AC_HEAT;
-      const bool heat = pixel >= PALETTE_AC_HEAT;
+      const bool heat = pixel >= PALETTE_AC_HEAT && pixel < PALETTE_HUMIDIFIER_BLEND;
       const int tint[3] = {heat ? 255 : 160, heat ? 160 : 200, heat ? 160 : 255};
       const size_t offset = ((out_y / 8 * tiles_x + out_x / 8) * 64 + (out_y % 8 * 8 + out_x % 8)) * 3;
       for (int c = 0; c < 3; ++c) {
-        const int expected = cool || heat ? (color_palette[base][c] + tint[c]) / 2 : color_palette[base][c];
+        int expected = cool || heat ? (color_palette[base][c] + tint[c]) / 2 : color_palette[base][c];
+        if (pixel >= PALETTE_HUMIDIFIER_BLEND) {
+          const int strong = pixel - PALETTE_HUMIDIFIER_BLEND + 1;
+          expected = std::lround((color_palette[PALETTE_RED][c] * (100 - strong) +
+                                  color_palette[PALETTE_GREEN][c] * strong) / 100.0);
+        }
         assert(jpeg_test_mcus[offset + 2 - c] == expected);
       }
     }
@@ -520,9 +585,11 @@ int main(int argc, char **argv) {
   test_ac_band_blending();
   test_ac_band_steps_and_gaps();
   test_ac_band_over_sensor_traces();
+  test_humidifier_frame();
   test_jpeg_overlay_colors();
   if (argc == 2) {
     auto data = history(); auto time = report_time();
+    graph_data_update(time, data, Sensor_data{}, Settings{}, AC_status{});
     for (int x = 0; x < GRAPH_DATA_1_DAY; ++x) {
       data.temperature_target[x] = x < 36 ? 26 : x < 72 ? 24 : x < 96 ? GRAPH_DATA_UNDEFINED : 25;
       data.humidity_target[x] = x < 36 ? 55 : x < 72 ? 60 : x < 96 ? GRAPH_DATA_UNDEFINED : 50;
@@ -532,7 +599,16 @@ int main(int argc, char **argv) {
     Graph_img image;
     graph_draw_temperature(data, image, time);
     save_ppm(image, std::string(argv[1]) + "/temperature.ppm");
-    graph_draw_humidity(data, image, time);
+    Humidifier_history operation;
+    const int64_t start = (data.last_data_update_slot - GRAPH_DATA_1_DAY + 1) * GRAPH_DATA_INTERVAL_SECONDS;
+    for (int x = 0; x < GRAPH_DATA_1_DAY; ++x) {
+      for (int minute = 0; minute < GRAPH_DATA_INTERVAL; ++minute) {
+        const uint8_t state = x < 36 ? HM_STRONG : x < 60 ? HM_WEAK :
+          x < 96 ? HM_OFF : minute < (x < 120 ? 3 : 7) ? HM_STRONG : HM_WEAK;
+        operation.observe(start + x * GRAPH_DATA_INTERVAL_SECONDS + minute * 60, state, 180);
+      }
+    }
+    graph_draw_humidity(data, image, time, operation, start + GRAPH_DATA_1_DAY * GRAPH_DATA_INTERVAL_SECONDS);
     save_ppm(image, std::string(argv[1]) + "/humidity.ppm");
     std::fill_n(data.temperature_target, GRAPH_DATA_1_DAY, 24);
     std::fill_n(data.ac_set_temperature, GRAPH_DATA_1_DAY, 24);

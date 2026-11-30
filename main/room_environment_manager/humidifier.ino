@@ -1,8 +1,10 @@
 #include <esp_now.h>
 #include <WiFi.h>
 #include <stdlib.h>
+#include <time.h>
 #include "humidifier.h"
 #include "additional_sensors.h"
+#include "graph_history.h"
 #include "memory.h"
 
 namespace {
@@ -22,6 +24,7 @@ uint32_t hm_sequence = 0;
 bool hm_online = false;
 uint32_t hm_last_status_ms = 0;
 HmPacket hm_status = hm_packet(HM_STATUS, 0);
+Humidifier_history hm_history;
 bool hm_setting = false;
 uint8_t hm_requested_state = HM_OFF;
 bool hm_command_ok = false;
@@ -67,6 +70,8 @@ bool hm_parse_target(const String &text, double &value) {
 } // namespace
 
 bool humidifier_configured() { return hm_enabled; }
+
+const Humidifier_history &humidifier_operation_history() { return hm_history; }
 
 bool humidifier_connected() {
   return hm_enabled && hm_online && (uint32_t)(millis() - hm_last_status_ms) <= HM_STATUS_MAX_AGE_MS;
@@ -114,6 +119,9 @@ void humidifier_exchange_end() {
   hm_receiving = false;
   portEXIT_CRITICAL(&hm_rx_mux);
   hm_online = received;
+  const uint8_t state = received && !packet.needs_water && packet.result != HM_BUSY ?
+    packet.state : static_cast<uint8_t>(HM_UNKNOWN);
+  hm_history.observe(time(nullptr), state, HM_STATUS_MAX_AGE_MS / 1000);
   if (!received) return; // absent is normal; no Slack warning or retry loop
   hm_status = packet;
   hm_last_status_ms = millis();

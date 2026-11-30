@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix="humidifier-tests-") as tmp:
         (staging / name).mkdir()
     for name in ("humidifier.h", "humidifier.ino", "humidifier_pid.h", "humidifier_protocol.h",
                  "command.h", "sensors.h", "time_manager.h", "memory.h", "memory.ino",
-                 "air_conditioner.h", "additional_sensors.h"):
+                 "air_conditioner.h", "additional_sensors.h", "graph_history.h"):
         shutil.copy2(parent / name, staging / "parent" / name)
     for name in ("humidifier.ino", "humidifier_protocol.h"):
         shutil.copy2(child / name, staging / "child" / name)
