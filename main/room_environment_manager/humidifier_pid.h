@@ -5,11 +5,11 @@
 #include <stdint.h>
 #include "humidifier_protocol.h"
 
-// Starting values, to be tuned against the room's measured step response.
+// Initial tuning for a slow room response and a three-state actuator.
 // Output: 0..100%; error: percentage points RH; time: seconds.
-constexpr double HM_PID_KP = 12.0;
-constexpr double HM_PID_KI = 0.015;
-constexpr double HM_PID_KD = 300.0;
+constexpr double HM_PID_KP = 30.0;
+constexpr double HM_PID_KI = 0.07;
+constexpr double HM_PID_KD = 45.0;
 constexpr double HM_PID_D_FILTER_SECONDS = 120.0;
 constexpr uint32_t HM_PID_SAMPLE_MS = 30000;
 constexpr uint32_t HM_SWITCH_INTERVAL_MS = 120000;
