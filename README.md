@@ -76,6 +76,19 @@ You need
 
 
 
+## メイン機のWi-Fi設定
+
+`main/room_environment_manager/token.h` に接続先を優先順に2組まで設定できます。
+
+```cpp
+#define WIFI_SSID   "first-ssid"
+#define WIFI_PASS   "first-password"
+#define WIFI_SSID_2 "second-ssid"
+#define WIFI_PASS_2 "second-password"
+```
+
+起動時とWi-Fiの再初期化時に、1組目から順に各10秒まで接続を試します。接続できた時点でその接続先を使い、両方とも失敗した場合は1組目から繰り返します。1組だけ使う場合は、`WIFI_SSID_2` を空文字列 `""` にするか、2組目の定義を省略してください。
+
 ## Slack
 
 You need

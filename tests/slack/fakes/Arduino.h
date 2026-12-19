@@ -37,6 +37,7 @@ inline void delay(uint32_t ms) { fake_now += ms; }
 inline uint32_t esp_random() { return 0x12345678; }
 struct FakeSerial {
   std::vector<std::string> lines;
+  void print(const String &text) { lines.push_back(text); }
   void println(const String &text) { lines.push_back(text); }
   void printf(const char *format, ...) {
     char buffer[512];

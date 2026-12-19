@@ -24,7 +24,7 @@
 
 #define SLACK_CONNECT_N_TRY 3
 #define SLACK_HTTP_TIMEOUT_MS 8000
-#define WIFI_CONNECT_MAX_TRY 3
+#define WIFI_ROUNDS_BEFORE_ERROR 3
 
 static unsigned long g_last_wifi_connect_ms = 0; // track last successful WiFi association
 
@@ -541,23 +541,43 @@ static void slack_socket_service() {
   }
 }
 
-void init_wifi(){
+static bool try_wifi_connection(const char *ssid, const char *password) {
+  WiFi.disconnect(false, false);
+  delay(100);
+  WiFi.begin(ssid, password);
+  const unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
+    Serial.print(".");
+    delay(100);
+  }
+  return WiFi.status() == WL_CONNECTED;
+}
+
+void init_wifi() {
+  static const struct {
+    const char *ssid;
+    const char *password;
+  } networks[] = {
+    {WIFI_SSID, WIFI_PASS},
+#if defined(WIFI_SSID_2) && defined(WIFI_PASS_2)
+    {WIFI_SSID_2, WIFI_PASS_2},
+#endif
+  };
+
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false); // Let the loop choose the next network.
 
   while (true) {
-    for (int attempt = 0; attempt < WIFI_CONNECT_MAX_TRY; ++attempt) {
-      WiFi.disconnect(false, false);
-      delay(100);
-      WiFi.begin(WIFI_SSID, WIFI_PASS);
-      unsigned long start = millis();
-      while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
-        Serial.print(".");
-        delay(100);
-      }
-      if (WiFi.status() == WL_CONNECTED) {
+    for (int round = 0; round < WIFI_ROUNDS_BEFORE_ERROR; ++round) {
+      for (size_t i = 0; i < sizeof(networks) / sizeof(networks[0]); ++i) {
+        const auto &network = networks[i];
+        if (network.ssid[0] == '\0') continue;
+        Serial.printf("[INFO] Connecting to WiFi #%u\n", static_cast<unsigned>(i + 1));
+        if (!try_wifi_connection(network.ssid, network.password)) continue;
+
+        WiFi.setAutoReconnect(true);
         Serial.println("WiFi connected");
         g_last_wifi_connect_ms = millis();
         log_network_diagnostics("WiFi connected");
@@ -569,9 +589,9 @@ void init_wifi(){
     display_clear();
     display_print(0, 0, "Cannot Connect");
     display_print(0, 1, "to WiFi");
-    display_print(0, 2, WIFI_SSID);
-    display_print(0, 3, WIFI_PASS);
+    display_print(0, 2, "Retrying...");
     Serial.println("[ERROR] Cannot Connect to WiFi");
+    delay(1000);
   }
 }
 

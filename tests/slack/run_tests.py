@@ -1,4 +1,4 @@
-"""Exercise the production Slack receive path without Wi-Fi or private token.h files."""
+"""Exercise the production Slack and Wi-Fi code without a network or private token.h files."""
 import argparse
 import os
 from pathlib import Path
@@ -19,8 +19,7 @@ tests = Path(__file__).resolve().parent
 parent = tests.parents[1] / "main/room_environment_manager"
 source = (parent / "slack.ino").read_text(encoding="utf-8")
 
-# Compile the actual queue, transport, ACK and dispatch functions. The omitted
-# portions handle HTTP uploads/connection setup and require real ESP32 libraries.
+# Compile the actual sketch functions with simulated network and display hardware.
 def section(start, end):
     return source[source.index(start):source.index(end)]
 
@@ -33,10 +32,13 @@ with tempfile.TemporaryDirectory(prefix="slack-tests-") as tmp:
     message_implementation = section("static bool parse_slack_ok", "static void log_network_diagnostics")
     message_implementation += section("static char *slack_post_message", "String slack_upload_img")
     (staging / "message_under_test.inc").write_text(message_implementation, encoding="utf-8")
+    wifi_implementation = section("#define WIFI_ROUNDS_BEFORE_ERROR", "void init_wifi();")
+    wifi_implementation += section("static bool try_wifi_connection", "void slack_prepare_for_wifi_reset")
+    (staging / "wifi_under_test.inc").write_text(wifi_implementation, encoding="utf-8")
     for name in ("slack_report.h", "sensors.h", "time_manager.h"):
         shutil.copy2(parent / name, staging / name)
     (staging / "token.h").write_text("#pragma once\n#define N_ADDITIONAL_SENSORS 3\n")
-    for name in ("test_socket", "test_report"):
+    for name in ("test_socket", "test_report", "test_wifi"):
         executable = staging / (name + (".exe" if os.name == "nt" else ""))
         subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
                         "-DARDUINOJSON_ENABLE_ARDUINO_STRING=1",
